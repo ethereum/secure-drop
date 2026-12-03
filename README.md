@@ -87,6 +87,19 @@ Verifier container:
 
 The EF deployment runs the verifier as its own pod and rolls it forward when a new image is published.
 
+### Keeping the zkPassport SDK current
+
+The zkPassport app on applicants' phones updates on its own schedule, and a verifier that falls behind starts rejecting valid proofs. The `zkPassport SDK update` workflow checks once a day for a new stable SDK release. When there is one, it opens a pull request titled "Move to zkPassport SDK X" with the bump already made and the verifier tests already run.
+
+- **Tests passed:** merge it. CI builds the images and the deployment rolls forward as usual. Then make one real-passport submission, because the tests use a stand-in SDK and cannot vouch for real proofs.
+- **Tests failed:** the bump needs code changes. Hand the pull request to a developer, who can push fixes to its branch.
+- **Urgent:** run the workflow by hand from the Actions tab ("Run workflow") instead of waiting for the daily check.
+- **Rollback:** revert the merge.
+- **CI on the pull request:** the normal CI run does not start by itself on pull requests the workflow opens. Close and reopen the pull request to get one.
+- **A newer release arrives before the last one is merged:** the workflow opens a new pull request and closes the older one, unless someone has pushed commits to it.
+
+Setup, once: "Allow GitHub Actions to create and approve pull requests" must be on under Settings, Actions, General. GitHub disables scheduled workflows in public repositories after 60 days without repository activity, so if the pull requests stop coming, re-enable the workflow from the Actions tab.
+
 ## Security
 
 If the server running the service were to be compromised, this could lead to severe issues such as public keys and email addresses being changed/added so that an attacker can also read the encrypted messages.
