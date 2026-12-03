@@ -7,6 +7,7 @@ const {
   getNumberOfPublicInputs,
   getMerkleRootFromDSCProof,
   getCurrentDateFromDisclosureProof,
+  VerificationMethod,
 } = require("@zkpassport/utils")
 const { buildExpectedQuery, DISCLOSED_FIELDS, SCOPE } = require("./query")
 
@@ -52,11 +53,13 @@ function isBytes(value, length, allowed) {
 }
 
 // The proof string must decode to exactly the public inputs the SDK expects
-// for that circuit; otherwise the SDK throws deep inside verification.
+// for that circuit and circuit version (the count changed in 0.23.0);
+// otherwise the SDK throws deep inside verification.
 function hasExpectedPublicInputs(p) {
   try {
-    const { publicInputs } = getProofData(p.proof, getNumberOfPublicInputs(p.name))
-    return publicInputs.length === getNumberOfPublicInputs(p.name) && publicInputs.every((x) => /^0x[0-9a-f]{64}$/.test(x))
+    const count = getNumberOfPublicInputs(p.name, p.version)
+    const { publicInputs } = getProofData(p.proof, count)
+    return publicInputs.length === count && publicInputs.every((x) => /^0x[0-9a-f]{64}$/.test(x))
   } catch {
     return false
   }
@@ -182,7 +185,7 @@ function fieldsFromProof(disclosedBytes, today = new Date()) {
 }
 
 function publicInputsOf(proof) {
-  return getProofData(proof.proof, getNumberOfPublicInputs(proof.name))
+  return getProofData(proof.proof, getNumberOfPublicInputs(proof.name, proof.version))
 }
 
 // The certificate registry root the proof was built against, and the proof's
@@ -238,10 +241,12 @@ function createVerifier({ domain, facematch, cacheDir = "/tmp/zkp", rpcUrl, zkPa
     try {
       // originalQuery is ours, never the client's. verifierMode "local" keeps
       // verification in this process; the default falls back to zkPassport's
-      // hosted verifier and would send the disclosed fields there.
+      // hosted verifier and would send the disclosed fields there. Only a
+      // passport chip read is accepted: the SDK's default also takes other
+      // government-signed credentials, and that default can change.
       ;({ result, warnings } = await serialized(() =>
         withCapturedWarnings(() =>
-          zkPassport.verify({ proofs, originalQuery: expectedQuery, queryResult, scope: SCOPE, verifierMode: "local", writingDirectory: cacheDir, config: sdkConfig }),
+          zkPassport.verify({ proofs, originalQuery: expectedQuery, queryResult, scope: SCOPE, verifierMode: "local", writingDirectory: cacheDir, config: sdkConfig, allowedVerificationMethods: [VerificationMethod.ICAO_CHIP] }),
         ),
       ))
     } catch (error) {

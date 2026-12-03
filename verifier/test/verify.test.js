@@ -2,6 +2,7 @@ const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const { createVerifier, fieldsFromProof, BusyError, ServiceUnavailableError, DISCLOSED_BYTES_LENGTH, MAX_QUEUE } = require("../src/verify")
 const { DISCLOSED_FIELDS } = require("../src/query")
+const { VerificationMethod } = require("@zkpassport/utils")
 const { settings, expectedMask, certificateRoot, proofDate, mrzBytes, disclosedBytesFor, sampleProofs, clientResult, expectedFields } = require("./fixtures")
 
 function fakeSdk(verified) {
@@ -75,6 +76,7 @@ test("passes the server's query and scope, never the client's", async () => {
   assert.deepEqual(sdk.calls[0].originalQuery, expectedQuery)
   assert.equal(sdk.calls[0].scope, "ef-onboarding")
   assert.equal(sdk.calls[0].verifierMode, "local")
+  assert.deepEqual(sdk.calls[0].allowedVerificationMethods, [VerificationMethod.ICAO_CHIP], "passport chip reads only")
   assert.equal(sdk.calls[0].writingDirectory, "/tmp/zkp")
   assert.equal(sdk.calls[0].validity, undefined)
   assert.equal(sdk.calls[0].config, undefined, "no RPC configured means the SDK's own endpoint")

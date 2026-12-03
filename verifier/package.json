@@ -13,9 +13,9 @@
     "update:zkpassport": "node scripts/update-zkpassport.js"
   },
   "dependencies": {
-    "@zkpassport/registry": "0.15.3",
-    "@zkpassport/sdk": "0.18.2",
-    "@zkpassport/utils": "0.39.0",
+    "@zkpassport/registry": "0.16.0",
+    "@zkpassport/sdk": "0.22.1",
+    "@zkpassport/utils": "0.41.1",
     "openpgp": "5.11.3"
   },
   "devDependencies": {

@@ -47,13 +47,31 @@ test("the root check passes through answers and errors", async () => {
   await assert.rejects((await setUpRegistry(fakeClient({ rootAnswer: new Error("rpc down") }))).checkCertificateRoot("0x1", 1), /rpc down/)
 })
 
-test("the registry client reads mainnet through the configured RPC, or the built-in one", () => {
-  const own = createRegistryClient({ rpcUrl: "https://rpc.example/v1/secret" })
-  assert.equal(own.rpcUrl, "https://rpc.example/v1/secret")
-  const builtIn = createRegistryClient()
-  assert.match(builtIn.rpcUrl, /^https:\/\//)
+// Where a client sends its chain reads, found by answering them ourselves
+// instead of reading the client's private fields, which change between releases.
+async function endpointsUsedBy(client) {
+  const urls = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 })
+  }
+  try {
+    await client.isCertificateRootValid("0x" + "00".repeat(32), 1700000000).catch(() => {})
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  return urls
+}
+
+test("the registry client reads mainnet through the configured RPC, or the built-in one", async () => {
+  const own = await endpointsUsedBy(createRegistryClient({ rpcUrl: "https://rpc.example/v1/secret" }))
+  assert.ok(own.length > 0)
+  assert.ok(own.every((url) => url === "https://rpc.example/v1/secret"), "with our RPC set, nothing else is contacted")
+  const builtIn = await endpointsUsedBy(createRegistryClient())
+  assert.ok(builtIn.length > 0)
+  assert.ok(builtIn.every((url) => /^https:\/\//.test(url) && !url.includes("rpc.example")))
   // The root registry address is the same on every chain, so the chain id is
   // the only thing that says which chain the roots are read from.
-  assert.equal(own.chainId, 1)
-  assert.equal(builtIn.chainId, 1)
+  assert.equal(createRegistryClient().chainId, 1)
 })
