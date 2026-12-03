@@ -109,9 +109,10 @@ jobs:
           title="Move to zkPassport SDK $TO"
           branch="$BRANCH_PREFIX$TO"
 
-          # One pull request per release. If this one was already opened, even
-          # if someone closed it, leave it alone.
-          already=$(gh pr list --head "$branch" --state all --json number --jq ".[0].number // empty")
+          # One pull request per release. If this repository already has one for
+          # it, even a closed one, leave it alone. Pull requests from forks do
+          # not count.
+          already=$(gh pr list --head "$branch" --state all --json number,isCrossRepository --jq "[.[] | select(.isCrossRepository | not)][0].number // empty")
           if [[ -n "$already" ]]; then
             echo "Pull request #$already already proposes $TO."
             exit 0
@@ -125,7 +126,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
           git commit -q -am "$title"
-          git push origin "$branch"
+          # A run that failed after this push leaves the branch behind with no
+          # pull request. Nothing above found one, so the branch is replaced.
+          git push --force origin "$branch"
 
           if [[ "$TESTS" == "passed" ]]; then
             verdict="The verifier tests **passed** in [the update run]($RUN_URL). Merge when ready: CI builds the images and the deployment rolls forward."
@@ -149,7 +152,7 @@ jobs:
           # Earlier proposals that were never merged are now out of date. One the
           # workflow made and nobody touched is closed; one with someone's commits
           # on it is left open with a note, so their work is never thrown away.
-          gh pr list --state open --limit 100 --json number,headRefName --jq ".[] | select(.headRefName | startswith(\"$BRANCH_PREFIX\")) | select(.headRefName != \"$branch\") | \"\(.number) \(.headRefName)\"" |
+          gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository --jq ".[] | select(.isCrossRepository | not) | select(.headRefName | startswith(\"$BRANCH_PREFIX\")) | select(.headRefName != \"$branch\") | \"\(.number) \(.headRefName)\"" |
             while read -r number head; do
               author=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head" --jq ".commit.author.name")
               if [[ "$author" == "$BOT" ]]; then
