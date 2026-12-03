@@ -263,6 +263,13 @@ function createVerifier({ domain, facematch, cacheDir = "/tmp/zkp", rpcUrl, zkPa
       } catch (error) {
         throw new ServiceUnavailableError(error)
       }
+      // The SDK reports a registry read that failed the same way as a root the
+      // registry does not know. If it calls the root unrecognized while our own
+      // read of the same root at the same time says it is valid, the SDK's read
+      // failed: an outage, not a bad proof.
+      if (rootValid && result.queryResultErrors?.sig_check_dsc?.certificate) {
+        throw new ServiceUnavailableError(new Error("the SDK could not read the certificate registry"))
+      }
       return rejected("sdk", {
         reasons: warnings,
         queryResultErrors: result.queryResultErrors ?? null,
