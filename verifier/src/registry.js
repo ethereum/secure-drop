@@ -9,6 +9,22 @@ function createRegistryClient({ rpcUrl } = {}) {
   return new RegistryClient({ chainId: 1, rpcUrl })
 }
 
+// The registry contracts have the same address on several chains, so an RPC
+// for the wrong chain would start cleanly and then reject every real proof.
+// Asks the endpoint which chain it serves and throws unless it is mainnet.
+async function assertMainnet(rpcUrl, fetchImpl = fetch) {
+  const response = await fetchImpl(rpcUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+    signal: AbortSignal.timeout(ROOT_CHECK_TIMEOUT_MS),
+  })
+  const { result } = await response.json()
+  if (Number.parseInt(result, 16) !== 1) {
+    throw new Error(`ETH_RPC_URL must be an Ethereum mainnet endpoint, but it reports chain id ${result}`)
+  }
+}
+
 // Wraps the registry client for the bundle builder: the two contract
 // addresses are resolved once at startup and the circuit manifest is cached
 // per circuit version, so a submission that has already verified cannot fail
@@ -54,4 +70,4 @@ async function setUpRegistry(client = createRegistryClient()) {
   }
 }
 
-module.exports = { setUpRegistry, createRegistryClient }
+module.exports = { setUpRegistry, createRegistryClient, assertMainnet }

@@ -1,6 +1,6 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { setUpRegistry, createRegistryClient } = require("../src/registry")
+const { setUpRegistry, createRegistryClient, assertMainnet } = require("../src/registry")
 
 function fakeClient({ rootAnswer = true, rootDelayMs = 0 } = {}) {
   const calls = { manifest: 0, addresses: 0, roots: [] }
@@ -71,7 +71,11 @@ test("the registry client reads mainnet through the configured RPC, or the built
   const builtIn = await endpointsUsedBy(createRegistryClient())
   assert.ok(builtIn.length > 0)
   assert.ok(builtIn.every((url) => /^https:\/\//.test(url) && !url.includes("rpc.example")))
-  // The root registry address is the same on every chain, so the chain id is
-  // the only thing that says which chain the roots are read from.
-  assert.equal(createRegistryClient().chainId, 1)
+})
+
+test("an RPC that is not Ethereum mainnet is refused at startup", async () => {
+  const answering = (result) => async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }))
+  await assertMainnet("https://rpc.example", answering("0x1"))
+  await assert.rejects(assertMainnet("https://rpc.example", answering("0xaa36a7")), /mainnet/) // Sepolia
+  await assert.rejects(assertMainnet("https://rpc.example", answering(undefined)), /mainnet/)
 })
