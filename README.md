@@ -21,7 +21,7 @@ Docker Compose.
 * AWS SES (for email delivery)
 * Cloudflare Turnstile (for bot protection)
 * Kissflow API (optional - for KYC submission tracking)
-* zkPassport (optional passport verification for Legal submissions, see below). The pieces involved: the zkPassport mobile app on the applicant's phone, zkPassport's end-to-end encrypted bridge relay that carries the proof from the phone to the browser, a per-domain config lookup the browser SDK makes against zkPassport's dashboard API, zkPassport's circuits CDN and an Ethereum RPC (currently the SDK's built-in Alchemy key) that the verifier reads during verification.
+* zkPassport (optional passport verification for Legal submissions, see below). The pieces involved: the zkPassport mobile app on the applicant's phone, zkPassport's end-to-end encrypted bridge relay that carries the proof from the phone to the browser, a per-domain config lookup the browser SDK makes against zkPassport's dashboard API, zkPassport's circuits CDN and an Ethereum mainnet RPC (the SDK's built-in endpoint unless `ETH_RPC_URL` is set) that the verifier reads during verification.
 
 
 ## New setup
@@ -60,15 +60,32 @@ Settings, in `.env`:
 ZKPASSPORT_DOMAIN='secure-drop.ethereum.org'   # the hostname proofs are bound to; must match on web and verifier
 ZKPASSPORT_FACEMATCH='strict'                  # strict (default), regular, or off
 CACHE_DIR='/tmp/zkp'                           # verifier only; where it caches verification artifacts (default shown)
+ETH_RPC_URL='https://...'                      # verifier only; must be an Ethereum mainnet JSON-RPC http(s) URL, used for the registry reads during verification; empty uses the SDK's built-in endpoint
 ```
 
 `docker compose up` starts the verifier next to the web app and points the web app at it with `VERIFIER_URL`.
 
 Tests: `cd verifier && npm test` for the verifier, `python test_server.py` for the web app.
 
-The browser copy of the zkPassport SDK in `static/js/zkpassport-sdk.min.js` and the QR library in `static/js/qrcode.min.js` are built by `cd verifier && npm run build:browser`. The browser and the verifier must run the same SDK version, so rebuild the browser copy whenever the version in `verifier/package.json` changes.
+To move to a new zkPassport SDK release, run `cd verifier && npm run update:zkpassport` (add `-- 0.22.1` for a specific release), then run the tests. That one command pins the SDK together with the registry and utils versions the release depends on, installs them, and rebuilds the browser copy of the SDK, so the browser and the verifier always run the same version.
 
-Deploying: the compose file covers local use. A production deployment needs the verifier image (published by CI as `<repo>-verifier`) running next to the web image, `VERIFIER_URL` set on the web container, and both zkPassport settings set identically on both. The web app refuses to start without them. The verifier writes to two places: its cache directory (`CACHE_DIR`, default `/tmp/zkp`) and `/tmp`, where the proving library puts a Unix socket; on a read-only filesystem both need a writable mount. The cache is disposable, about 5 MB, and is re-downloaded on the first verification after a cold start, so an `emptyDir` works; a persistent volume only saves that one slow first request after a reschedule. The EF deployment runs the verifier as its own pod and rolls it forward automatically when a new image is published.
+The browser copy is `static/js/zkpassport-sdk.min.js`, with the QR library next to it in `static/js/qrcode.min.js`. Both are built by `npm run build:browser`, which only needs running by hand if you change the build script itself.
+
+Deploying: the compose file covers local use. In production, run the verifier image (published by CI as `<repo>-verifier`) next to the web image.
+
+Web container:
+
+- `VERIFIER_URL`: required. The verifier container's listening address, e.g. `http://verifier:3000`.
+- `ZKPASSPORT_DOMAIN`: required. This site's hostname, e.g. `secure-drop.ethereum.org`. Proofs are bound to it.
+- `ZKPASSPORT_FACEMATCH`: optional. `strict` (default, recommended), `regular` or `off`.
+
+Verifier container:
+
+- `ZKPASSPORT_DOMAIN` and `ZKPASSPORT_FACEMATCH`: same values as the web container.
+- `ETH_RPC_URL`: optional. Your own Ethereum mainnet RPC for the registry reads. The verifier won't start if it isn't mainnet. Without it, the SDK's built-in endpoint is used.
+- `CACHE_DIR`: optional, default `/tmp/zkp`. It and `/tmp` must be writable. The cache is about 5 MB and disposable, so an `emptyDir` works.
+
+The EF deployment runs the verifier as its own pod and rolls it forward when a new image is published.
 
 ## Security
 

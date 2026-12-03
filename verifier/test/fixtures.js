@@ -25,9 +25,10 @@ function disclosedBytesFor(mrz, mask = expectedMask) {
 // A proof string as the app produces it: hex, no 0x, public inputs first.
 function synthProof(name, publicInputs = {}, extra = {}) {
   const field = (v) => BigInt(v).toString(16).padStart(64, "0")
-  const count = getNumberOfPublicInputs(name)
+  const version = "1.0.0"
+  const count = getNumberOfPublicInputs(name, version)
   const inputs = Array.from({ length: count }, (_, i) => field(publicInputs[i] ?? 0)).join("")
-  return { proof: inputs + "ab".repeat(64), name, version: "1.0.0", vkeyHash: `0xvk-${name}`, ...extra }
+  return { proof: inputs + "ab".repeat(64), name, version, vkeyHash: `0xvk-${name}`, ...extra }
 }
 
 function sampleProofs({ mrz = mrzBytes(), discloseMask = expectedMask, disclosedBytes = disclosedBytesFor(mrz, discloseMask), facematch = "strict" } = {}) {

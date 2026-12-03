@@ -2,6 +2,7 @@ const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const { createVerifier, fieldsFromProof, BusyError, ServiceUnavailableError, DISCLOSED_BYTES_LENGTH, MAX_QUEUE } = require("../src/verify")
 const { DISCLOSED_FIELDS } = require("../src/query")
+const { VerificationMethod } = require("@zkpassport/utils")
 const { settings, expectedMask, certificateRoot, proofDate, mrzBytes, disclosedBytesFor, sampleProofs, clientResult, expectedFields } = require("./fixtures")
 
 function fakeSdk(verified) {
@@ -75,8 +76,17 @@ test("passes the server's query and scope, never the client's", async () => {
   assert.deepEqual(sdk.calls[0].originalQuery, expectedQuery)
   assert.equal(sdk.calls[0].scope, "ef-onboarding")
   assert.equal(sdk.calls[0].verifierMode, "local")
+  assert.deepEqual(sdk.calls[0].allowedVerificationMethods, [VerificationMethod.ICAO_CHIP], "passport chip reads only")
   assert.equal(sdk.calls[0].writingDirectory, "/tmp/zkp")
   assert.equal(sdk.calls[0].validity, undefined)
+  assert.equal(sdk.calls[0].config, undefined, "no RPC configured means the SDK's own endpoint")
+})
+
+test("the configured RPC reaches the SDK", async () => {
+  const sdk = fakeSdk(true)
+  const { verifyProof } = createVerifier({ ...settings, rpcUrl: "https://rpc.example/v1/secret", zkPassport: sdk })
+  await verifyProof({ proofs: sampleProofs(), queryResult: clientResult })
+  assert.deepEqual(sdk.calls[0].config, { rpcUrl: "https://rpc.example/v1/secret" })
 })
 
 test("fields come from the proof's bytes, not the client's result", async () => {
@@ -171,6 +181,15 @@ test("an SDK exception is an outage; a clean rejection is confirmed with our own
 
   verifier = createVerifier({ ...settings, zkPassport: fakeSdk(false), checkCertificateRoot: rootCheck(new Error("rpc down")) })
   await assert.rejects(verifier.verifyProof(input()), ServiceUnavailableError)
+
+  // The SDK calls the root unrecognized, our own read says it is valid: the
+  // SDK's read failed, so this is an outage and the applicant can resubmit.
+  const unrecognizedRoot = { verify: async () => ({ verified: false, queryResultErrors: { sig_check_dsc: { certificate: { message: "The ID was signed by an unrecognized root certificate" } } } }) }
+  verifier = createVerifier({ ...settings, zkPassport: unrecognizedRoot, checkCertificateRoot: rootCheck(true) })
+  await assert.rejects(verifier.verifyProof(input()), ServiceUnavailableError)
+  // When our own read agrees the root is not valid, the rejection stands.
+  verifier = createVerifier({ ...settings, zkPassport: unrecognizedRoot, checkCertificateRoot: rootCheck(false) })
+  assert.equal((await verifier.verifyProof(input())).diagnostics.rootCheck.valid, false)
 
   checks.length = 0
   verifier = createVerifier({ ...settings, zkPassport: fakeSdk(true), checkCertificateRoot: rootCheck(true) })
