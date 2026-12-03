@@ -67,7 +67,9 @@ ETH_RPC_URL='https://...'                      # verifier only; must be an Ether
 
 Tests: `cd verifier && npm test` for the verifier, `python test_server.py` for the web app.
 
-The browser copy of the zkPassport SDK in `static/js/zkpassport-sdk.min.js` and the QR library in `static/js/qrcode.min.js` are built by `cd verifier && npm run build:browser`. The browser and the verifier must run the same SDK version, so rebuild the browser copy whenever the version in `verifier/package.json` changes.
+To move to a new zkPassport SDK release, run `cd verifier && npm run update:zkpassport` (add `-- 0.22.1` for a specific release), then run the tests. That one command pins the SDK together with the registry and utils versions the release depends on, installs them, and rebuilds the browser copy of the SDK, so the browser and the verifier always run the same version.
+
+The browser copy is `static/js/zkpassport-sdk.min.js`, with the QR library next to it in `static/js/qrcode.min.js`. Both are built by `npm run build:browser`, which only needs running by hand if you change the build script itself.
 
 Deploying: the compose file covers local use. A production deployment needs the verifier image (published by CI as `<repo>-verifier`) running next to the web image, `VERIFIER_URL` set on the web container, and both zkPassport settings set identically on both. `ETH_RPC_URL` on the verifier points its registry reads at EF's own Ethereum RPC; without it they go through the endpoint built into the SDK. The web app refuses to start without them. The verifier writes to two places: its cache directory (`CACHE_DIR`, default `/tmp/zkp`) and `/tmp`, where the proving library puts a Unix socket; on a read-only filesystem both need a writable mount. The cache is disposable, about 5 MB, and is re-downloaded on the first verification after a cold start, so an `emptyDir` works; a persistent volume only saves that one slow first request after a reschedule. The EF deployment runs the verifier as its own pod and rolls it forward automatically when a new image is published.
 

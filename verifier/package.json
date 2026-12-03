@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "build:browser": "node scripts/build-browser-sdk.js"
+    "build:browser": "node scripts/build-browser-sdk.js",
+    "update:zkpassport": "node scripts/update-zkpassport.js"
   },
   "dependencies": {
     "@zkpassport/registry": "0.15.3",
