@@ -1,0 +1,163 @@
+name: zkPassport SDK update
+
+# Opens a pull request when zkPassport publishes a new stable SDK release. The
+# bump is made by verifier/scripts/update-zkpassport.js and the verifier tests
+# are run before the pull request is opened. A person merges it. See "Keeping
+# the zkPassport SDK current" in the README.
+
+on:
+  schedule:
+    # Daily at 06:23 UTC
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: zkpassport-sdk-update
+
+env:
+  BRANCH_PREFIX: zkpassport-sdk-update-
+  BOT: github-actions[bot]
+
+jobs:
+  # Runs the new release's own code (install scripts, the bundler, the tests),
+  # so it gets a read-only token and hands over nothing but files.
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+      from: ${{ steps.bump.outputs.from }}
+      to: ${{ steps.bump.outputs.to }}
+      tests: ${{ steps.tests.outputs.result }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Move to the latest stable SDK release
+        id: bump
+        working-directory: verifier
+        run: npm run update:zkpassport
+
+      - name: Verifier tests
+        id: tests
+        if: steps.bump.outputs.changed == 'true'
+        working-directory: verifier
+        run: |
+          if npm test; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Hand over the changed files
+        if: steps.bump.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zkpassport-update
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            verifier/package.json
+            verifier/package-lock.json
+            static/js/zkpassport-sdk.min.js
+            static/js/qrcode.min.js
+
+  # Holds the token that can write to the repository and runs nothing from the
+  # new release: it only copies the four files the first job produced.
+  pull-request:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: ${{ github.ref_name }}
+      FROM: ${{ needs.prepare.outputs.from }}
+      TO: ${{ needs.prepare.outputs.to }}
+      TESTS: ${{ needs.prepare.outputs.tests }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch the changed files
+        uses: actions/download-artifact@v4
+        with:
+          name: zkpassport-update
+          path: ${{ runner.temp }}/update
+
+      - name: Open the pull request
+        run: |
+          set -euo pipefail
+
+          # The first job ran third-party code, so what it reports is checked
+          # before it is used.
+          version='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          [[ "$FROM" =~ $version && "$TO" =~ $version ]] || { echo "Unexpected versions: '$FROM' to '$TO'"; exit 1; }
+          [[ "$TESTS" == "passed" || "$TESTS" == "failed" ]] || { echo "Unexpected test result: '$TESTS'"; exit 1; }
+          title="Move to zkPassport SDK $TO"
+          branch="$BRANCH_PREFIX$TO"
+
+          # One pull request per release. If this repository already has one for
+          # it, even a closed one, leave it alone. Pull requests from forks do
+          # not count.
+          already=$(gh pr list --head "$branch" --state all --json number,isCrossRepository --jq "[.[] | select(.isCrossRepository | not)][0].number // empty")
+          if [[ -n "$already" ]]; then
+            echo "Pull request #$already already proposes $TO."
+            exit 0
+          fi
+
+          for file in verifier/package.json verifier/package-lock.json static/js/zkpassport-sdk.min.js static/js/qrcode.min.js; do
+            cp "$RUNNER_TEMP/update/$file" "$file"
+          done
+
+          git config user.name "$BOT"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -q -am "$title"
+          # A run that failed after this push leaves the branch behind with no
+          # pull request. Nothing above found one, so the branch is replaced.
+          git push --force origin "$branch"
+
+          if [[ "$TESTS" == "passed" ]]; then
+            verdict="The verifier tests **passed** in [the update run]($RUN_URL). Merge when ready: CI builds the images and the deployment rolls forward."
+          else
+            verdict="The verifier tests **failed** in [the update run]($RUN_URL). This bump needs code changes; hand it to a developer."
+          fi
+          {
+            echo "Automated bump from zkPassport SDK $FROM to $TO, made by \`npm run update:zkpassport\`."
+            echo
+            echo "$verdict"
+            echo
+            echo "- Release: https://www.npmjs.com/package/@zkpassport/sdk/v/$TO"
+            echo "- The normal CI run does not start on this pull request by itself. Close and reopen it to get one."
+            echo "- After merging, make one real-passport submission. The tests use a stand-in SDK and cannot vouch for real proofs."
+            echo
+            echo "See \"Keeping the zkPassport SDK current\" in the README."
+          } > "$RUNNER_TEMP/body.md"
+          new=$(gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
+          echo "Opened $new"
+
+          # Earlier proposals that were never merged are now out of date. One the
+          # workflow made and nobody touched is closed; one with someone's commits
+          # on it is left open with a note, so their work is never thrown away.
+          gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository --jq ".[] | select(.isCrossRepository | not) | select(.headRefName | startswith(\"$BRANCH_PREFIX\")) | select(.headRefName != \"$branch\") | \"\(.number) \(.headRefName)\"" |
+            while read -r number head; do
+              author=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head" --jq ".commit.author.name")
+              if [[ "$author" == "$BOT" ]]; then
+                gh pr close "$number" --delete-branch --comment "Superseded by $new, which proposes zkPassport SDK $TO."
+              else
+                gh pr comment "$number" --body "zkPassport SDK $TO is now proposed in $new. This pull request has commits that the update workflow did not make, so it was left open."
+              fi
+            done

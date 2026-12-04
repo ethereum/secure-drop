@@ -9,25 +9,25 @@ const FAILURE_FORMAT = "secure-drop-zkpassport-failure/1"
 // plausible proof set of ordinary size (a real one is a few hundred KB).
 const MAX_REPLAY_PROOFS = 8
 const MAX_REPLAY_BYTES = 1024 * 1024
-const PACKAGES = ["@zkpassport/sdk", "@zkpassport/registry", "@zkpassport/utils", "@aztec/bb.js", "@aztec/bb.js-v4"]
+const ZKPASSPORT_PACKAGES = ["@zkpassport/sdk", "@zkpassport/registry", "@zkpassport/utils"]
 const DEFAULT_VALIDITY_SECONDS = 7 * 24 * 60 * 60 // the SDK default, which we do not override
 const CHAIN_ID = 1 // Ethereum mainnet
 
-// The SDK verifies circuits older than 0.20.0 with its bundled bb.js 4.x.
-function bbPackageFor(circuitVersion) {
-  const [major, minor] = circuitVersion.split(".").map(Number)
-  return major === 0 && minor < 20 ? "@aztec/bb.js-v4" : "@aztec/bb.js"
+function installedPackage(name) {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "node_modules", name, "package.json"), "utf8"))
 }
 
 // Exact versions installed alongside this file, for the bundle's software
-// record. Read once; they cannot change while the process runs.
+// record: the zkPassport packages and every proving library the SDK depends
+// on, under whatever names this SDK version gives them. Read once; they
+// cannot change while the process runs.
 let versions
 function installedVersions() {
   if (!versions) {
+    const provingLibraries = Object.keys(installedPackage("@zkpassport/sdk").dependencies).filter((name) => name.includes("bb.js"))
     versions = {}
-    for (const name of PACKAGES) {
-      const file = path.join(__dirname, "..", "node_modules", name, "package.json")
-      versions[name] = JSON.parse(fs.readFileSync(file, "utf8")).version
+    for (const name of [...ZKPASSPORT_PACKAGES, ...provingLibraries]) {
+      versions[name] = installedPackage(name).version
     }
   }
   return { ...versions }
@@ -82,7 +82,6 @@ function softwareFor(config, circuitVersion) {
   return {
     ...installedVersions(),
     circuitVersion: known ? circuitVersion : null,
-    verifiedWith: known ? bbPackageFor(circuitVersion) : null,
     "secure-drop-verifier": config.gitSha,
   }
 }
@@ -164,4 +163,4 @@ async function buildBundle({ proofs, queryResult, expectedQuery, identifier, ref
   }
 }
 
-module.exports = { fieldsBlock, buildBundle, buildFailureBundle, formatTimestamp, bbPackageFor, BUNDLE_FORMAT, FAILURE_FORMAT }
+module.exports = { fieldsBlock, buildBundle, buildFailureBundle, formatTimestamp, BUNDLE_FORMAT, FAILURE_FORMAT }

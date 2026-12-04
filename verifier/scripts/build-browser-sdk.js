@@ -11,11 +11,13 @@ const version = (name) => JSON.parse(fs.readFileSync(path.join(modules, name, "p
 
 // The SDK loads its proving libraries lazily inside verify(), which the
 // browser never calls, so they are replaced with an empty module. This keeps
-// the bundle at about 1.6 MB instead of 17 MB.
+// the bundle at about 1 MB instead of 17 MB. The libraries are matched as
+// "bb.js" under any scope, with or without a version suffix, because the SDK
+// has renamed them between releases; build-checks.test.js catches a miss.
 const stubProvers = {
   name: "stub-provers",
   setup(build) {
-    build.onResolve({ filter: /^@aztec\/bb\.js(-v4)?$|^@noir-lang\/noir_js$/ }, () => ({ path: "stub", namespace: "stub" }))
+    build.onResolve({ filter: /^(@[^/]+\/)?bb\.js(-v\d+)?$|^@noir-lang\/noir_js$/ }, () => ({ path: "stub", namespace: "stub" }))
     build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default {}", loader: "js" }))
   },
 }
