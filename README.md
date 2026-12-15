@@ -85,13 +85,13 @@ Verifier container:
 - `ETH_RPC_URL`: optional. Your own Ethereum mainnet RPC for the registry reads. The verifier won't start if it isn't mainnet. Without it, the SDK's built-in endpoint is used.
 - `CACHE_DIR`: optional, default `/tmp/zkp`. It and `/tmp` must be writable. The cache is about 5 MB and disposable, so an `emptyDir` works.
 
-The EF deployment runs the verifier as its own pod. A merge to master reaches testing about 5 minutes after CI succeeds. DevOps promotes it to production.
+The EF deployment runs the verifier as its own pod. A merge to master reaches testing about 5 minutes after CI succeeds. Production rollout is gated by DevOps.
 
 ### Keeping the zkPassport SDK current
 
 The zkPassport app on applicants' phones updates on its own schedule, and a verifier that falls behind starts rejecting valid proofs. The `zkPassport SDK update` workflow checks once a day for a new stable SDK release. When there is one, it pushes the bump to a branch, runs the verifier tests, and opens an issue titled "zkPassport SDK X is out" with the test result and an "Open the pull request" link.
 
-- **Tests passed:** click the link, create the pull request and merge it when CI passes. Testing updates about 5 minutes after CI on master succeeds. Make one real-passport submission on testing, because the tests use a stand-in SDK and cannot vouch for real proofs, then ask DevOps to promote it to production.
+- **Tests passed:** click the link, create the pull request and merge it when CI passes. Testing updates about 5 minutes after CI on master succeeds. Make one real-passport submission on testing, because the tests use a stand-in SDK and cannot vouch for real proofs. Production follows when DevOps rolls it out.
 - **Tests failed:** the bump needs code changes. Hand the issue to a developer, who opens the pull request from the link and pushes fixes to its branch.
 - **Urgent:** run the workflow by hand from the Actions tab ("Run workflow") instead of waiting for the daily check.
 - **Rollback:** revert the merge.
