@@ -159,7 +159,7 @@ async function buildBundle({ proofs, queryResult, expectedQuery, identifier, ref
       rootRegistry: registryClient.getRootRegistryAddress(),
     },
     notes:
-      "Re-verify with the secure-drop repo at the recorded git sha. Run the SDK's verify() with query as originalQuery, queryResult, proofs, and scope. The SDK compares the proof date to the current clock, so pass validity = (now - proofDate) + 604800 seconds. The certificate root was valid on the Ethereum mainnet registry at proofDate. Verification keys are not included; fetch them by circuit hash from the circuits CDN or IPFS, or rebuild them from the open-source circuits at circuitVersion.",
+      "Re-verify with the public zkPassport packages at the versions under software; the secure-drop code is not needed. Run new ZKPassport(binding.domain).verify() with proofs, query as originalQuery, queryResult, scope as binding.scope, verifierMode \"local\" (anything else can send the proof, and the passport fields in it, to zkPassport's hosted verifier), and validity = (now - proofDate) + 604800 seconds, because the SDK compares the proof date to the current clock. Verification needs an Ethereum mainnet RPC: the SDK checks the certificate root on the registry, and the root was valid there at proofDate. Pass your own as config.rpcUrl; without it the SDK uses its built-in endpoint. Verification keys are not included; the SDK downloads them from zkPassport's circuits CDN. If that is gone, fetch them by circuit hash from IPFS or rebuild them from the open-source circuits at circuitVersion.",
   }
 }
 
