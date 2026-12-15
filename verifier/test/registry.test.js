@@ -1,6 +1,6 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { setUpRegistry } = require("../src/registry")
+const { setUpRegistry, createRegistryClient, assertMainnet } = require("../src/registry")
 
 function fakeClient({ rootAnswer = true, rootDelayMs = 0 } = {}) {
   const calls = { manifest: 0, addresses: 0, roots: [] }
@@ -45,4 +45,37 @@ test("the root check passes through answers and errors", async () => {
   assert.equal(await registry.checkCertificateRoot("0xabc", 1700000000), false)
   assert.deepEqual(client.calls.roots, [{ root: "0xabc", timestamp: 1700000000 }])
   await assert.rejects((await setUpRegistry(fakeClient({ rootAnswer: new Error("rpc down") }))).checkCertificateRoot("0x1", 1), /rpc down/)
+})
+
+// Where a client sends its chain reads, found by answering them ourselves
+// instead of reading the client's private fields, which change between releases.
+async function endpointsUsedBy(client) {
+  const urls = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 })
+  }
+  try {
+    await client.isCertificateRootValid("0x" + "00".repeat(32), 1700000000).catch(() => {})
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  return urls
+}
+
+test("the registry client reads mainnet through the configured RPC, or the built-in one", async () => {
+  const own = await endpointsUsedBy(createRegistryClient({ rpcUrl: "https://rpc.example/v1/secret" }))
+  assert.ok(own.length > 0)
+  assert.ok(own.every((url) => url === "https://rpc.example/v1/secret"), "with our RPC set, nothing else is contacted")
+  const builtIn = await endpointsUsedBy(createRegistryClient())
+  assert.ok(builtIn.length > 0)
+  assert.ok(builtIn.every((url) => /^https:\/\//.test(url) && !url.includes("rpc.example")))
+})
+
+test("an RPC that is not Ethereum mainnet is refused at startup", async () => {
+  const answering = (result) => async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }))
+  await assertMainnet("https://rpc.example", answering("0x1"))
+  await assert.rejects(assertMainnet("https://rpc.example", answering("0xaa36a7")), /mainnet/) // Sepolia
+  await assert.rejects(assertMainnet("https://rpc.example", answering(undefined)), /mainnet/)
 })

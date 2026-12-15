@@ -9,12 +9,13 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "build:browser": "node scripts/build-browser-sdk.js"
+    "build:browser": "node scripts/build-browser-sdk.js",
+    "update:zkpassport": "node scripts/update-zkpassport.js"
   },
   "dependencies": {
-    "@zkpassport/registry": "0.14.0",
-    "@zkpassport/sdk": "0.17.0-beta.2",
-    "@zkpassport/utils": "0.38.0-beta.2",
+    "@zkpassport/registry": "0.16.0",
+    "@zkpassport/sdk": "0.22.1",
+    "@zkpassport/utils": "0.41.1",
     "openpgp": "5.11.3"
   },
   "devDependencies": {

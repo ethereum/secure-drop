@@ -1,6 +1,6 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { fieldsBlock, buildBundle, buildFailureBundle, formatTimestamp, bbPackageFor, BUNDLE_FORMAT, FAILURE_FORMAT } = require("../src/bundle")
+const { fieldsBlock, buildBundle, buildFailureBundle, formatTimestamp, BUNDLE_FORMAT, FAILURE_FORMAT } = require("../src/bundle")
 const { settings, proofDate, certificateRoot, sampleProofs, expectedFields } = require("./fixtures")
 
 const verifiedAt = new Date("2026-09-05T14:03:22Z")
@@ -28,12 +28,6 @@ const fakeRegistry = {
 
 test("timestamp format", () => {
   assert.equal(formatTimestamp(verifiedAt), "2026-09-05 14:03 UTC")
-})
-
-test("bb.js selection follows the SDK's circuit version threshold", () => {
-  assert.equal(bbPackageFor("0.19.9"), "@aztec/bb.js-v4")
-  assert.equal(bbPackageFor("0.20.0"), "@aztec/bb.js")
-  assert.equal(bbPackageFor("1.0.0"), "@aztec/bb.js")
 })
 
 test("fields block reads as specified", () => {
@@ -79,12 +73,15 @@ test("bundle records what the proof says and what verified it", async () => {
   assert.equal(bundle.queryResult, queryResult)
   assert.equal(bundle.proofs, proofs)
 
-  const installed = (name) => JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "node_modules", name, "package.json"), "utf8")).version
-  assert.equal(bundle.software["@zkpassport/sdk"], installed("@zkpassport/sdk"))
-  assert.match(bundle.software["@zkpassport/sdk"], /^0\.17\./)
-  assert.equal(bundle.software["@aztec/bb.js"], "5.0.0")
-  assert.match(bundle.software["@aztec/bb.js-v4"], /^4\./)
-  assert.equal(bundle.software.verifiedWith, "@aztec/bb.js")
+  // Whatever versions are installed, and whatever the SDK calls its proving
+  // libraries, the bundle records them; no version numbers are pinned here.
+  const installed = (name) => JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "node_modules", name, "package.json"), "utf8"))
+  const provingLibraries = Object.keys(installed("@zkpassport/sdk").dependencies).filter((name) => name.includes("bb.js"))
+  assert.ok(provingLibraries.length > 0, "the SDK depends on at least one proving library")
+  for (const name of ["@zkpassport/sdk", "@zkpassport/registry", "@zkpassport/utils", ...provingLibraries]) {
+    assert.equal(bundle.software[name], installed(name).version)
+  }
+  assert.ok(!("verifiedWith" in bundle.software))
   assert.equal(bundle.software.circuitVersion, "1.0.0")
   assert.equal(bundle.software["secure-drop-verifier"], "abc1234")
 
@@ -128,7 +125,6 @@ test("failure bundle carries the stage, the reasons and the request, and tolerat
   const garbage = buildFailureBundle({ proofs: "nope", queryResult: null, expectedQuery: {}, identifier: "legal:y", reference: "", verifiedAt, config: settings, diagnostics: { stage: "shape", reasons: ["the request does not contain exactly the proof set our query produces"] } })
   assert.equal(garbage.stage, "shape")
   assert.equal(garbage.software.circuitVersion, null)
-  assert.equal(garbage.software.verifiedWith, null)
   assert.equal(garbage.queryResultErrors, null)
   assert.deepEqual(garbage.request, { replayable: false, proofs: "string" })
   assert.equal(garbage.proofs, undefined)

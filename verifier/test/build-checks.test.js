@@ -71,3 +71,11 @@ test("the vendored browser SDK is the version the verifier runs", () => {
   const installed = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "node_modules", "@zkpassport", "sdk", "package.json"), "utf8")).version
   assert.equal(vendored, installed, "run `npm run build:browser` after changing the SDK version")
 })
+
+// The proving libraries are stubbed out of the browser copy. If the SDK
+// renames one past the stub, the copy grows from about 1 MB to about 17 MB.
+test("the vendored browser SDK does not carry a proving library", () => {
+  const bundle = path.join(__dirname, "..", "..", "static", "js", "zkpassport-sdk.min.js")
+  const megabytes = fs.statSync(bundle).size / (1024 * 1024)
+  assert.ok(megabytes < 3, `${bundle} is ${megabytes.toFixed(1)} MB; a proving library is probably no longer stubbed in scripts/build-browser-sdk.js`)
+})
