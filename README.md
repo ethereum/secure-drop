@@ -89,16 +89,15 @@ The EF deployment runs the verifier as its own pod and rolls it forward when a n
 
 ### Keeping the zkPassport SDK current
 
-The zkPassport app on applicants' phones updates on its own schedule, and a verifier that falls behind starts rejecting valid proofs. The `zkPassport SDK update` workflow checks once a day for a new stable SDK release. When there is one, it opens a pull request titled "Move to zkPassport SDK X" with the bump already made and the verifier tests already run.
+The zkPassport app on applicants' phones updates on its own schedule, and a verifier that falls behind starts rejecting valid proofs. The `zkPassport SDK update` workflow checks once a day for a new stable SDK release. When there is one, it pushes the bump to a branch, runs the verifier tests, and opens an issue titled "zkPassport SDK X is out" with the test result and an "Open the pull request" link.
 
-- **Tests passed:** merge it. CI builds the images and the deployment rolls forward as usual. Then make one real-passport submission, because the tests use a stand-in SDK and cannot vouch for real proofs.
-- **Tests failed:** the bump needs code changes. Hand the pull request to a developer, who can push fixes to its branch.
+- **Tests passed:** click the link, create the pull request and merge it when CI passes. CI builds the images and the deployment rolls forward as usual. Then make one real-passport submission, because the tests use a stand-in SDK and cannot vouch for real proofs.
+- **Tests failed:** the bump needs code changes. Hand the issue to a developer, who opens the pull request from the link and pushes fixes to its branch.
 - **Urgent:** run the workflow by hand from the Actions tab ("Run workflow") instead of waiting for the daily check.
 - **Rollback:** revert the merge.
-- **CI on the pull request:** the normal CI run does not start by itself on pull requests the workflow opens. Close and reopen the pull request to get one.
-- **A newer release arrives before the last one is merged:** the workflow opens a new pull request and closes the older one, unless someone has pushed commits to it.
+- **A newer release arrives first:** the workflow closes the older issue and deletes its branch, unless a pull request is open from it or someone has pushed commits to it.
 
-Setup, once: "Allow GitHub Actions to create and approve pull requests" must be on under Settings, Actions, General. GitHub disables scheduled workflows in public repositories after 60 days without repository activity, so if the pull requests stop coming, re-enable the workflow from the Actions tab.
+The workflow opens an issue rather than the pull request itself because GitHub Actions is not allowed to create pull requests in this repository. GitHub disables scheduled workflows in public repositories after 60 days without repository activity, so if the issues stop coming, re-enable the workflow from the Actions tab.
 
 ## Security
 

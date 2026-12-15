@@ -1,9 +1,12 @@
 name: zkPassport SDK update
 
-# Opens a pull request when zkPassport publishes a new stable SDK release. The
-# bump is made by verifier/scripts/update-zkpassport.js and the verifier tests
-# are run before the pull request is opened. A person merges it. See "Keeping
-# the zkPassport SDK current" in the README.
+# Opens an issue when zkPassport publishes a new stable SDK release. The bump is
+# made by verifier/scripts/update-zkpassport.js, the verifier tests are run, and
+# the result is pushed to a branch. The issue links to a ready-filled pull
+# request for that branch, which a person opens and merges. The workflow does
+# not open the pull request itself, because the repository does not let GitHub
+# Actions create pull requests. See "Keeping the zkPassport SDK current" in the
+# README.
 
 on:
   schedule:
@@ -73,19 +76,21 @@ jobs:
 
   # Holds the token that can write to the repository and runs nothing from the
   # new release: it only copies the four files the first job produced.
-  pull-request:
+  issue:
     needs: prepare
     if: needs.prepare.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
+      issues: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       BASE: ${{ github.ref_name }}
       FROM: ${{ needs.prepare.outputs.from }}
       TO: ${{ needs.prepare.outputs.to }}
       TESTS: ${{ needs.prepare.outputs.tests }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Checkout repository
@@ -97,7 +102,7 @@ jobs:
           name: zkpassport-update
           path: ${{ runner.temp }}/update
 
-      - name: Open the pull request
+      - name: Open the issue
         run: |
           set -euo pipefail
 
@@ -106,15 +111,29 @@ jobs:
           version='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
           [[ "$FROM" =~ $version && "$TO" =~ $version ]] || { echo "Unexpected versions: '$FROM' to '$TO'"; exit 1; }
           [[ "$TESTS" == "passed" || "$TESTS" == "failed" ]] || { echo "Unexpected test result: '$TESTS'"; exit 1; }
-          title="Move to zkPassport SDK $TO"
+          issue_title="zkPassport SDK $TO is out"
+          pr_title="Move to zkPassport SDK $TO"
           branch="$BRANCH_PREFIX$TO"
+          is_ours='startswith("zkPassport SDK ") and endswith(" is out")'
 
-          # One pull request per release. If this repository already has one for
-          # it, even a closed one, leave it alone. Pull requests from forks do
-          # not count.
-          already=$(gh pr list --head "$branch" --state all --json number,isCrossRepository --jq "[.[] | select(.isCrossRepository | not)][0].number // empty")
+          # One issue per release. If the workflow already opened one for it, even
+          # a closed one, or someone already opened a pull request from its
+          # branch, leave it alone. An issue a failed run left without its link
+          # is finished instead.
+          number=""
+          existing=$(gh issue list --state all --author "app/github-actions" --limit 200 --json number,title,body --jq "[.[] | select(.title == \"$issue_title\")][0] // empty | \"\(.number) \(.body | contains(\"Open the pull request\"))\"")
+          read -r already has_link <<< "$existing"
           if [[ -n "$already" ]]; then
-            echo "Pull request #$already already proposes $TO."
+            if [[ "$has_link" == "true" ]]; then
+              echo "Issue #$already already covers $TO."
+              exit 0
+            fi
+            number=$already
+            echo "Issue #$number has no pull request link yet; finishing it."
+          fi
+          pr=$(gh pr list --head "$branch" --state all --json number,isCrossRepository --jq "[.[] | select(.isCrossRepository | not)][0].number // empty")
+          if [[ -n "$pr" ]]; then
+            echo "Pull request #$pr already proposes $TO."
             exit 0
           fi
 
@@ -125,39 +144,63 @@ jobs:
           git config user.name "$BOT"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git commit -q -am "$title"
+          git commit -q -am "$pr_title"
           # A run that failed after this push leaves the branch behind with no
-          # pull request. Nothing above found one, so the branch is replaced.
+          # finished issue. Nothing above found a pull request from it, so the
+          # branch is replaced.
           git push --force origin "$branch"
 
           if [[ "$TESTS" == "passed" ]]; then
-            verdict="The verifier tests **passed** in [the update run]($RUN_URL). Merge when ready: CI builds the images and the deployment rolls forward."
+            issue_verdict="The verifier tests **passed** in [the update run]($RUN_URL). Open the pull request below and merge it when CI passes. CI builds the images and the deployment rolls forward."
+            pr_verdict="The verifier tests passed in the update run: $RUN_URL"
           else
-            verdict="The verifier tests **failed** in [the update run]($RUN_URL). This bump needs code changes; hand it to a developer."
+            issue_verdict="The verifier tests **failed** in [the update run]($RUN_URL). This bump needs code changes; hand it to a developer, who can open the pull request below and push fixes to its branch."
+            pr_verdict="The verifier tests failed in the update run: $RUN_URL. This bump needs code changes."
           fi
-          {
-            echo "Automated bump from zkPassport SDK $FROM to $TO, made by \`npm run update:zkpassport\`."
+          release="https://www.npmjs.com/package/@zkpassport/sdk/v/$TO"
+          after="After merging, make one real-passport submission. The tests use a stand-in SDK and cannot vouch for real proofs."
+
+          # The issue number goes into the pull request text, so the issue is
+          # opened first and its link added once the number is known.
+          issue_body() {
+            echo "zkPassport published SDK $TO. Branch \`$branch\` moves the verifier from $FROM to $TO, made by \`npm run update:zkpassport\`."
             echo
-            echo "$verdict"
+            echo "$issue_verdict"
             echo
-            echo "- Release: https://www.npmjs.com/package/@zkpassport/sdk/v/$TO"
-            echo "- The normal CI run does not start on this pull request by itself. Close and reopen it to get one."
-            echo "- After merging, make one real-passport submission. The tests use a stand-in SDK and cannot vouch for real proofs."
+            echo "- Release: $release"
+            echo "- $after"
             echo
             echo "See \"Keeping the zkPassport SDK current\" in the README."
-          } > "$RUNNER_TEMP/body.md"
-          new=$(gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
-          echo "Opened $new"
+          }
+          if [[ -z "$number" ]]; then
+            issue_body > "$RUNNER_TEMP/issue.md"
+            new=$(gh issue create --title "$issue_title" --body-file "$RUNNER_TEMP/issue.md")
+            number=${new##*/}
+            echo "Opened $new"
+          else
+            new="$REPO_URL/issues/$number"
+          fi
 
-          # Earlier proposals that were never merged are now out of date. One the
-          # workflow made and nobody touched is closed; one with someone's commits
-          # on it is left open with a note, so their work is never thrown away.
-          gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository --jq ".[] | select(.isCrossRepository | not) | select(.headRefName | startswith(\"$BRANCH_PREFIX\")) | select(.headRefName != \"$branch\") | \"\(.number) \(.headRefName)\"" |
-            while read -r number head; do
+          pr_body=$(printf '%s\n\n%s\n\n- Release: %s\n- %s\n\nCloses #%s\n' "Moves the verifier from zkPassport SDK $FROM to $TO, made by \`npm run update:zkpassport\`." "$pr_verdict" "$release" "$after" "$number")
+          uri() { jq -rn --arg s "$1" '$s | @uri'; }
+          link="$REPO_URL/compare/$(uri "$BASE")...$(uri "$branch")?expand=1&title=$(uri "$pr_title")&body=$(uri "$pr_body")"
+          { echo "**[Open the pull request]($link)**"; echo; issue_body; } > "$RUNNER_TEMP/issue.md"
+          gh issue edit "$number" --body-file "$RUNNER_TEMP/issue.md"
+
+          # Earlier releases that nobody acted on are now out of date. Their
+          # issues are closed. Their branches are deleted only if the workflow
+          # made the last commit and no pull request uses them, so nobody's work
+          # is thrown away.
+          gh issue list --state open --author "app/github-actions" --limit 100 --json number,title --jq ".[] | select(.title | $is_ours) | select(.title != \"$issue_title\") | .number" |
+            while read -r old; do
+              gh issue close "$old" --comment "Superseded by $new, which covers zkPassport SDK $TO."
+            done
+          git ls-remote --heads origin "refs/heads/$BRANCH_PREFIX*" | sed 's|.*refs/heads/||' |
+            while read -r head; do
+              [[ "$head" == "$branch" ]] && continue
+              open=$(gh pr list --head "$head" --state open --json number --jq length)
               author=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head" --jq ".commit.author.name")
-              if [[ "$author" == "$BOT" ]]; then
-                gh pr close "$number" --delete-branch --comment "Superseded by $new, which proposes zkPassport SDK $TO."
-              else
-                gh pr comment "$number" --body "zkPassport SDK $TO is now proposed in $new. This pull request has commits that the update workflow did not make, so it was left open."
+              if [[ "$open" == "0" && "$author" == "$BOT" ]]; then
+                git push origin --delete "$head"
               fi
             done
