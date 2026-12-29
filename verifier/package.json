@@ -1,0 +1,25 @@
+{
+  "name": "secure-drop-verifier",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Verifies zkPassport proofs for secure-drop and encrypts the result to the legal PGP key",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "build:browser": "node scripts/build-browser-sdk.js",
+    "update:zkpassport": "node scripts/update-zkpassport.js"
+  },
+  "dependencies": {
+    "@zkpassport/registry": "0.17.0",
+    "@zkpassport/sdk": "0.24.0",
+    "@zkpassport/utils": "0.44.0",
+    "openpgp": "5.11.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "qrcode-generator": "2.0.4"
+  }
+}
