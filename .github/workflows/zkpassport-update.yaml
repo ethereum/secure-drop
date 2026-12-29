@@ -20,6 +20,8 @@ concurrency: zkpassport-sdk-update
 
 env:
   BRANCH_PREFIX: zkpassport-sdk-update-
+  # The bot's login as GitHub's author filter wants it. gh prints it as
+  # app/github-actions, which the filter does not match.
   BOT: github-actions[bot]
 
 jobs:
@@ -121,7 +123,7 @@ jobs:
           # branch, leave it alone. An issue a failed run left without its link
           # is finished instead.
           number=""
-          existing=$(gh issue list --state all --author "app/github-actions" --limit 200 --json number,title,body --jq "[.[] | select(.title == \"$issue_title\")][0] // empty | \"\(.number) \(.body | contains(\"Open the pull request\"))\"")
+          existing=$(gh issue list --state all --author "$BOT" --limit 200 --json number,title,body --jq "[.[] | select(.title == \"$issue_title\")][0] // empty | \"\(.number) \(.body | contains(\"[Open the pull request](\"))\"")
           read -r already has_link <<< "$existing"
           if [[ -n "$already" ]]; then
             if [[ "$has_link" == "true" ]]; then
@@ -191,7 +193,7 @@ jobs:
           # issues are closed. Their branches are deleted only if the workflow
           # made the last commit and no pull request uses them, so nobody's work
           # is thrown away.
-          gh issue list --state open --author "app/github-actions" --limit 100 --json number,title --jq ".[] | select(.title | $is_ours) | select(.title != \"$issue_title\") | .number" |
+          gh issue list --state open --author "$BOT" --limit 100 --json number,title --jq ".[] | select(.title | $is_ours) | select(.title != \"$issue_title\") | .number" |
             while read -r old; do
               gh issue close "$old" --comment "Superseded by $new, which covers zkPassport SDK $TO."
             done
